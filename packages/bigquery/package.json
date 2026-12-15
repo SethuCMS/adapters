@@ -1,0 +1,53 @@
+{
+  "name": "@sethucms/adapter-bigquery",
+  "version": "0.1.0",
+  "description": "BigQuery adapter (read-only) for SethuCMS",
+  "author": "Kasinadh Sarma",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SethuCMS/adapters.git",
+    "directory": "packages/bigquery"
+  },
+  "homepage": "https://github.com/SethuCMS/adapters#readme",
+  "bugs": {
+    "url": "https://github.com/SethuCMS/adapters/issues"
+  },
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    }
+  },
+  "files": [
+    "dist/src"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test dist/tests/*.test.js",
+    "prepack": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@sethucms/adapter-sdk": "^0.1.0",
+    "@sethucms/core": "^0.1.0"
+  },
+  "peerDependencies": {
+    "@google-cloud/bigquery": "^7.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0",
+    "@google-cloud/bigquery": "^7.9.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
