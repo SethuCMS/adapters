@@ -5,6 +5,7 @@
  */
 import { errors } from '@sethucms/core';
 import type { ConnectInput } from '@sethucms/adapter-sdk';
+import { toPlainRows } from './serialize.js';
 import { parseSettings } from './settings.js';
 
 /** One statement to run: SQL text plus named parameters and their BigQuery types. */
@@ -83,8 +84,10 @@ export const createBigQueryClient: BigQueryClientFactory = async (input) => {
         jobTimeoutMs: request.timeoutMs,
         labels: { app: 'sethucms' },
       });
-      const [rows] = await job.getQueryResults();
-      return rows as Array<Record<string, unknown>>;
+      // wrapIntegers keeps INT64 values above 2^53 exact (the default would
+      // throw); toPlainRows then turns every wrapper into plain text.
+      const [rows] = await job.getQueryResults({ wrapIntegers: true });
+      return toPlainRows(rows as Array<Record<string, unknown>>);
     },
     // The driver holds no connection to close.
     async close() {},

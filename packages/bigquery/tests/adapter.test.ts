@@ -17,6 +17,11 @@ import {
   mapType,
   parseSettings,
 } from '../src/index.js';
+// node:sqlite arrived in Node 22.5, so tests that use the fake are skipped on older Node.
+const [nodeMajor = 0, nodeMinor = 0] = process.versions.node.split('.').map(Number);
+const hasNodeSqlite = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 5);
+const sqliteTest = (name: string, run: () => void | Promise<void>) =>
+  test(name, { skip: !hasNodeSqlite && 'needs Node 22.5+ (node:sqlite)' }, run);
 import { createFakeBigQuery, type FakeTable } from './helpers/fake-bigquery.js';
 
 const PROJECT = 'demo-project';
@@ -60,7 +65,7 @@ async function open(tables: FakeTable[], extra: Record<string, unknown> = {}) {
 // run; the same behaviours are covered below with seeded rows instead.
 const readOnlyScenarios = (name: string, run: () => Promise<void>) => {
   if (/introspect describes|read-only connections reject/.test(name)) {
-    test(name, run);
+    sqliteTest(name, run);
   }
 };
 defineConformanceSuite(readOnlyScenarios, {
@@ -99,7 +104,7 @@ async function titles(adapter: BigQueryAdapter, body: object) {
   throw new Error('did not finish');
 }
 
-test('lists, filters, sorts and pages through every page', async () => {
+sqliteTest('lists, filters, sorts and pages through every page', async () => {
   const { adapter } = await open([seeded]);
   assert.equal((await titles(adapter, {})).length, 5);
   assert.deepEqual(
@@ -133,7 +138,7 @@ test('lists, filters, sorts and pages through every page', async () => {
   );
 });
 
-test('LIKE wildcards in user text match literally', async () => {
+sqliteTest('LIKE wildcards in user text match literally', async () => {
   const { adapter } = await open([seeded]);
   assert.deepEqual(
     await titles(adapter, { filter: { field: 'title', op: 'contains', value: '%' } }),
@@ -142,7 +147,7 @@ test('LIKE wildcards in user text match literally', async () => {
   assert.equal(escapeLike('a_b%c\\d'), 'a\\_b\\%c\\\\d');
 });
 
-test('hostile text is a bound parameter, never part of the SQL', async () => {
+sqliteTest('hostile text is a bound parameter, never part of the SQL', async () => {
   const { adapter, fake } = await open([seeded]);
   const nasty = `'; DROP TABLE items; --`;
   assert.deepEqual(
@@ -156,7 +161,7 @@ test('hostile text is a bound parameter, never part of the SQL', async () => {
   }
 });
 
-test('get reads one record by key, and a bad id is simply absent', async () => {
+sqliteTest('get reads one record by key, and a bad id is simply absent', async () => {
   const { adapter } = await open([seeded]);
   const items = (await adapter.introspect())[0]!;
   assert.equal((await adapter.get(items, '2'))!['title'], 'Beta');
@@ -164,7 +169,7 @@ test('get reads one record by key, and a bad id is simply absent', async () => {
   assert.equal(await adapter.get(items, "1 OR 1=1"), null);
 });
 
-test('projection keeps only the asked-for fields', async () => {
+sqliteTest('projection keeps only the asked-for fields', async () => {
   const { adapter } = await open([seeded]);
   const items = (await adapter.introspect())[0]!;
   const result = await adapter.find(items, q({ projection: ['title'], page: { limit: 1 } }), undefined);
@@ -173,7 +178,7 @@ test('projection keeps only the asked-for fields', async () => {
 
 // ---- Cost guards -----------------------------------------------------------
 
-test('a query priced above the limit is refused before it runs', async () => {
+sqliteTest('a query priced above the limit is refused before it runs', async () => {
   const { adapter, fake } = await open([seeded], { maxBytesBilled: 5_000_000 });
   fake.bytesPerQuery = 6_000_000;
   const items = (await adapter.introspect().catch(() => []))[0];
@@ -181,7 +186,7 @@ test('a query priced above the limit is refused before it runs', async () => {
   assert.ok(fake.calls.every((call) => call.kind === 'dryRun'), 'nothing ran');
 });
 
-test('every real run carries the byte limit and follows a dry run', async () => {
+sqliteTest('every real run carries the byte limit and follows a dry run', async () => {
   const { adapter, fake } = await open([seeded], { maxBytesBilled: 5_000_000 });
   const items = (await adapter.introspect())[0]!;
   fake.calls.length = 0;
@@ -190,7 +195,7 @@ test('every real run carries the byte limit and follows a dry run', async () => 
   assert.equal(fake.calls[1]!.maximumBytesBilled, 5_000_000);
 });
 
-test('the refusal says what to do and carries no query text', async () => {
+sqliteTest('the refusal says what to do and carries no query text', async () => {
   const { adapter, fake } = await open([seeded], { maxBytesBilled: 5_000_000 });
   const items = (await adapter.introspect())[0]!;
   fake.bytesPerQuery = 9_000_000;
@@ -205,7 +210,7 @@ test('the refusal says what to do and carries no query text', async () => {
 
 // ---- Read-only -------------------------------------------------------------
 
-test('writes are refused even when the connection is not marked read-only', async () => {
+sqliteTest('writes are refused even when the connection is not marked read-only', async () => {
   const fake = createFakeBigQuery(PROJECT, DATASET, [seeded]);
   const adapter = new BigQueryAdapter({ clientFactory: async () => fake });
   await adapter.connect(input({}, false));
@@ -218,7 +223,7 @@ test('writes are refused even when the connection is not marked read-only', asyn
 
 // ---- Introspection ---------------------------------------------------------
 
-test('only tables with a declared, usable key are offered, with mapped types', async () => {
+sqliteTest('only tables with a declared, usable key are offered, with mapped types', async () => {
   const tables: FakeTable[] = [
     {
       name: 'orders',
@@ -255,7 +260,7 @@ test('only tables with a declared, usable key are offered, with mapped types', a
 
 // ---- SQL shape -------------------------------------------------------------
 
-test('SQL text holds no values, only named parameters', async () => {
+sqliteTest('SQL text holds no values, only named parameters', async () => {
   const { adapter } = await open([seeded]);
   const items = (await adapter.introspect())[0]!;
   const compiled = buildSelect(
@@ -303,7 +308,7 @@ test('Google errors become platform errors without their message', async () => {
   }
 });
 
-test('a driver failure during a read never shows its message', async () => {
+sqliteTest('a driver failure during a read never shows its message', async () => {
   const { adapter, fake } = await open([seeded]);
   const items = (await adapter.introspect())[0]!;
   fake.failNextQueryWith = Object.assign(new Error('table acme.shop.items denied'), { code: 403, errors: [{ reason: 'accessDenied' }] });
@@ -340,6 +345,6 @@ test('settings are checked and errors never include the credential', () => {
   assert.equal(ok.keys.get('orders'), 'id');
 });
 
-test('the conformance collection exists in the fake for the kit', () => {
+sqliteTest('the conformance collection exists in the fake for the kit', () => {
   assert.equal(conformanceCollection.name, 'items');
 });

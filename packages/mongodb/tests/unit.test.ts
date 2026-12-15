@@ -176,3 +176,45 @@ test('settings: tls on by default, credentials optional, never echoed', () => {
     (e) => isSethuError(e) && !e.message.includes('hunter2'),
   );
 });
+
+// Each kind of connection failure gets its own fixed advice, and the driver's
+// own words (which can name hosts) are only read to tell the cases apart.
+test('connection failures say what to check, without driver text', () => {
+  const srv = mapMongoError({
+    name: 'MongoAPIError',
+    syscall: 'querySrv',
+    message: 'querySrv ENOTFOUND _mongodb._tcp.secret-cluster.mongodb.net',
+  });
+  assert.equal(srv.code, 'CONNECTION_FAILED');
+  assert.match(srv.message, /host name could not be looked up/);
+  assert.doesNotMatch(srv.message, /secret-cluster/);
+
+  const tls = mapMongoError({
+    name: 'MongoServerSelectionError',
+    message: "Hostname/IP does not match certificate's altnames: db.internal",
+  });
+  assert.match(tls.message, /TLS/);
+  assert.doesNotMatch(tls.message, /db\.internal/);
+
+  const timeout = mapMongoError({ name: 'MongoServerSelectionError', message: 'x' });
+  assert.match(timeout.message, /IP access list/);
+
+  assert.match(mapMongoError({ code: 18 }).message, /authSource/);
+  assert.match(mapMongoError({ code: 13 }).message, /read role/);
+});
+
+// MongoDB itself allows names that start with a digit; dots and spaces are out.
+test('settings: database and login database names', () => {
+  const make = (config: object) => ({
+    connectionId: 'c',
+    config: { host: 'db.example.com', ...config },
+    credentials: {},
+    readOnly: false,
+  });
+  assert.equal(parseSettings(make({ database: '2024_shop' })).database, '2024_shop');
+  assert.equal(parseSettings(make({ database: 'app', authSource: '$external' })).authSource, '$external');
+  assert.throws(() => parseSettings(make({ database: 'a.b' })));
+  assert.throws(() => parseSettings(make({ database: 'a b' })));
+  assert.throws(() => parseSettings(make({ database: 'x'.repeat(64) })));
+  assert.throws(() => parseSettings(make({ database: 'app', authSource: '$bad' })));
+});

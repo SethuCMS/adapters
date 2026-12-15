@@ -16,3 +16,4 @@ export {
 } from './settings.js';
 export { buildSelect, buildGet, mapType, escapeLike } from './sql.js';
 export { mapBigQueryError, TOO_EXPENSIVE } from './errors.js';
+export { toPlain, toPlainRows } from './serialize.js';

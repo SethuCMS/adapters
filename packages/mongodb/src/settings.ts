@@ -30,7 +30,13 @@ export interface MongoSettings {
 // Strict allow-lists: host and db names end up in a connection
 // URL, so anything outside these shapes is rejected up front.
 const HOST = /^[A-Za-z0-9.\-_]{1,253}$/;
-const DB_NAME = /^[A-Za-z_][A-Za-z0-9_\-]{0,62}$/;
+// MongoDB allows 1 to 63 bytes and forbids / \ . space " $ and the null
+// character (a leading digit is fine). Names also go into a URL path, so the
+// allow-list stays narrower than the server's: letters, digits, _ and -.
+const DB_NAME = /^[A-Za-z0-9_-]{1,63}$/;
+// The login database is a database name, or the special $external for
+// LDAP/X.509 users.
+const AUTH_SOURCE = /^(\$external|[A-Za-z0-9_-]{1,63})$/;
 
 /** Check connection settings. Messages say which setting is wrong and never include credential values. */
 export function parseSettings(input: ConnectInput): MongoSettings {
@@ -63,7 +69,7 @@ export function parseSettings(input: ConnectInput): MongoSettings {
     problems.push('tls');
   }
   const authSource = config['authSource'] ?? 'admin';
-  if (typeof authSource !== 'string' || !DB_NAME.test(authSource)) {
+  if (typeof authSource !== 'string' || !AUTH_SOURCE.test(authSource)) {
     problems.push('authSource');
   }
   // Upper bounds on pool size, timeout and sample size stop a config from

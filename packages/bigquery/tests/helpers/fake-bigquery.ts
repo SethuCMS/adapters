@@ -7,7 +7,11 @@
  * parameterised, and that paging, filters and cost checks behave, but says
  * nothing about BigQuery's own SQL dialect, pricing or API.
  */
-import { DatabaseSync } from 'node:sqlite';
+import { createRequire } from 'node:module';
+// node:sqlite arrived in Node 22.5. It is loaded when a fake is made, not when
+// this file is imported, so tests can skip cleanly on older Node (CI runs 20).
+const loadSqlite = () =>
+  (createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')).DatabaseSync;
 import type {
   BigQueryHandle,
   QueryRequest,
@@ -34,7 +38,7 @@ export function createFakeBigQuery(
   dataset: string,
   tables: FakeTable[],
 ): FakeBigQuery {
-  const db = new DatabaseSync(':memory:');
+  const db = new (loadSqlite())(':memory:');
   for (const table of tables) {
     const columns = table.columns
       .map((column) => `\`${column.name}\` ${column.sqlite ?? 'TEXT'}`)
