@@ -5,6 +5,7 @@
 export * from './postgres-adapter.js';
 export {
   createPgClient,
+  createPgClientPerQuery,
   parseSettings,
   type SqlClient,
   type SqlClientFactory,

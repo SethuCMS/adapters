@@ -17,6 +17,7 @@ import {
 import {
   PostgresAdapter,
   createPgClient,
+  createPgClientPerQuery,
   type SqlClient,
   type SqlClientFactory,
 } from '../src/index.js';
@@ -24,6 +25,8 @@ import { createPsqlClient } from './helpers/psql-client.js';
 
 const url = process.env['SETHUCMS_TEST_PG_URL'];
 const usePsql = process.env['SETHUCMS_TEST_DRIVER'] === 'psql';
+// Run the same suite with one connection per statement (for Cloudflare Workers).
+const perQuery = process.env['SETHUCMS_TEST_PER_QUERY'] === '1';
 
 // Skips (rather than fails) when no database URL is configured.
 const liveTest = (name: string, run: () => Promise<void>) =>
@@ -41,7 +44,9 @@ defineConformanceSuite(liveTest, {
 
     const factory: SqlClientFactory = usePsql
       ? async () => createPsqlClient(url)
-      : createPgClient;
+      : perQuery
+        ? createPgClientPerQuery
+        : createPgClient;
     const connectInput = {
       connectionId: 'live',
       config: {

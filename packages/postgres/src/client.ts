@@ -141,13 +141,8 @@ export function parseSettings(input: ConnectInput): PostgresSettings {
   };
 }
 
-/**
- * The real client, backed by the `pg` package (loaded on first use so that
- * importing this adapter does not require the driver until you connect).
- */
-export const createPgClient: SqlClientFactory = async (input) => {
-  const settings = parseSettings(input);
-
+/** Load the `pg` package on first use. */
+async function loadPg(): Promise<any> {
   let pg: any;
   try {
     // A variable name stops bundlers and TypeScript resolving `pg` statically,
@@ -157,8 +152,11 @@ export const createPgClient: SqlClientFactory = async (input) => {
   } catch {
     throw errors.internal('The "pg" package is not installed');
   }
-  const { Pool } = pg.default ?? pg;
+  return pg.default ?? pg;
+}
 
+/** Connection options shared by both clients. */
+function connectionOptions(input: ConnectInput, settings: PostgresSettings): Record<string, unknown> {
   // Session options sent with every connection. Read-only is enforced by the
   // database itself, on top of the guard layer, so a bug in either cannot
   // cause a write. Values are numbers/constants, never user text.
@@ -168,18 +166,29 @@ export const createPgClient: SqlClientFactory = async (input) => {
   if (input.readOnly) {
     sessionOptions.push('-c default_transaction_read_only=on');
   }
-
-  const pool = new Pool({
+  return {
     host: settings.host,
     port: settings.port,
     database: settings.database,
     user: settings.user,
     password: settings.password,
-    max: settings.maxConnections,
     // Certificates are verified when TLS is on; `false` disables TLS entirely.
     ssl: settings.ssl ? { rejectUnauthorized: true } : false,
     options: sessionOptions.join(' '),
     connectionTimeoutMillis: 10_000,
+  };
+}
+
+/**
+ * The real client, backed by the `pg` package (loaded on first use so that
+ * importing this adapter does not require the driver until you connect).
+ */
+export const createPgClient: SqlClientFactory = async (input) => {
+  const settings = parseSettings(input);
+  const { Pool } = await loadPg();
+  const pool = new Pool({
+    ...connectionOptions(input, settings),
+    max: settings.maxConnections,
   });
   // A broken idle connection must not crash the process.
   pool.on('error', () => undefined);
@@ -191,6 +200,35 @@ export const createPgClient: SqlClientFactory = async (input) => {
     },
     async close() {
       await pool.end();
+    },
+  };
+};
+
+/**
+ * A client that opens one connection for each statement and closes it right
+ * after. For hosts where a connection cannot be kept between requests
+ * (Cloudflare Workers): put a pooler in front of the database (such as
+ * Hyperdrive) so this stays fast. Same settings, same read-only protection.
+ */
+export const createPgClientPerQuery: SqlClientFactory = async (input) => {
+  const settings = parseSettings(input);
+  const { Client } = await loadPg();
+  const options = connectionOptions(input, settings);
+  return {
+    async query(text, values) {
+      const client = new Client(options);
+      // A broken connection must not crash the process.
+      client.on('error', () => undefined);
+      await client.connect();
+      try {
+        const result = await client.query(text, values);
+        return { rows: result.rows as Array<Record<string, unknown>> };
+      } finally {
+        await client.end().catch(() => undefined);
+      }
+    },
+    async close() {
+      // Nothing is held between statements.
     },
   };
 };
